@@ -1,0 +1,242 @@
+Script started on 2026-12-22 22:35:14+00:00 [TERM="xterm" TTY="/dev/pts/1" COLUMNS="237" LINES="63"]
+root@stend2:~# pvcreate /dev/sdb
+  Physical volume "/dev/sdb" successfully created.
+root@stend2:~# lsblk
+NAME                      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+sda                         8:0    0   20G  0 disk 
+├─sda1                      8:1    0  953M  0 part /boot/efi
+├─sda2                      8:2    0  1.8G  0 part /boot
+└─sda3                      8:3    0 17.3G  0 part 
+  └─ubuntu--vg-ubuntu--lv 252:0    0   10G  0 lvm  /
+sdb                         8:16   0   10G  0 disk 
+sdc                         8:32   0    2G  0 disk 
+sdd                         8:48   0    1G  0 disk 
+sde                         8:64   0    1G  0 disk 
+sr0                        11:0    1 1024M  1 rom  
+root@stend2:~# vgcreate vg_root /dev/sdb
+  Volume group "vg_root" successfully created
+root@stend2:~# lvcreate -n lv_root -l +100%FREE /dev/vg_root
+  Logical volume "lv_root" created.
+root@stend2:~# mkfs.ext4 /dev/vg_root/lv_root
+mke2fs 1.47.0 (5-Feb-2023)
+Discarding device blocks:       0/2620416               done                            
+Creating filesystem with 2620416 4k blocks and 655360 inodes
+Filesystem UUID: 04c67109-1252-4961-bf3a-4c89bc887e9d
+Superblock backups stored on blocks: 
+	32768, 98304, 163840, 229376, 294912, 819200, 884736, 1605632
+
+Allocating group tables:  0/80     done                            
+Writing inode tables:  0/80     done                            
+Creating journal (16384 blocks): done
+Writing superblocks and filesystem accounting information:  0/80     done
+
+root@stend2:~# mount /dev/vg_root/lv_root /mnt
+root@stend2:~# rsync -avxHAX --quiet --stats / /mnt/
+root@stend2:~# ls /mnt.
+ls: cannot access '/mnt.': No such file or directory
+root@stend2:~# ls /mnt.
+bin  bin.usr-is-merged  boot  cdrom  dev  etc  home  lib  lib64  lib.usr-is-merged  lost+found  media  mnt  opt  proc  root  run  sbin  sbin.usr-is-merged  snap  srv  swap.img  sys  tmp  usr  var
+root@stend2:~# for i in /proc/ /sys/ /dev/ /run/ /boot/; \
+ do mount --bind $i /mnt/$i; done
+root@stend2:~# chroot /mnt/
+root@stend2:/# grub-mkconfig -o /boot/grub/grub.cfg
+Sourcing file `/etc/default/grub'
+Generating grub configuration file ...
+Found linux image: /boot/vmlinuz-6.8.0-155-generic
+Found initrd image: /boot/initrd.img-6.8.0-155-generic
+Warning: os-prober will not be executed to detect other bootable partitions.
+Systems on them will not be added to the GRUB boot configuration.
+Check GRUB_DISABLE_OS_PROBER documentation entry.
+Adding boot menu entry for UEFI Firmware Settings ...
+done
+root@stend2:/# update-initramfs -u
+update-initramfs: Generating /boot/initrd.img-6.8.0-155-generic
+root@stend2:/# exit
+exit
+root@stend2:~# exit
+exit
+
+Script done on 2026-12-22 22:36:59+00:00 [COMMAND_EXIT_CODE="0"]
+
+Script started on 2026-12-22 22:38:09+00:00 [TERM="xterm" TTY="/dev/pts/1" COLUMNS="237" LINES="63"]
+root@stend2:~# lsblk
+NAME                      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+sda                         8:0    0   20G  0 disk 
+├─sda1                      8:1    0  953M  0 part /boot/efi
+├─sda2                      8:2    0  1.8G  0 part /boot
+└─sda3                      8:3    0 17.3G  0 part 
+  └─ubuntu--vg-ubuntu--lv 252:1    0   10G  0 lvm  
+sdb                         8:16   0   10G  0 disk 
+└─vg_root-lv_root         252:0    0   10G  0 lvm  /
+sdc                         8:32   0    2G  0 disk 
+sdd                         8:48   0    1G  0 disk 
+sde                         8:64   0    1G  0 disk 
+sr0                        11:0    1 1024M  1 rom  
+root@stend2:~# lvremove /dev/ubuntu-vg/ubuntu-lv
+Do you really want to remove and DISCARD active logical volume ubuntu-vg/ubuntu-lv? [y/n]: y
+  Logical volume "ubuntu-lv" successfully removed.
+root@stend2:~# lvcreate -n ubuntu-vg/ubuntu-lv -L 8G /dev/ubuntu-vg
+WARNING: ext4 signature detected on /dev/ubuntu-vg/ubuntu-lv at offset 1080. Wipe it? [y/n]: y
+  Wiping ext4 signature on /dev/ubuntu-vg/ubuntu-lv.
+  Logical volume "ubuntu-lv" created.
+root@stend2:~# mkfs.ext4 /dev/ubuntu-vg/ubuntu-lv
+mke2fs 1.47.0 (5-Feb-2023)
+Discarding device blocks:       0/2097152               done                            
+Creating filesystem with 2097152 4k blocks and 524288 inodes
+Filesystem UUID: cd5aaf93-283a-4b29-9bb9-d392808d6698
+Superblock backups stored on blocks: 
+	32768, 98304, 163840, 229376, 294912, 819200, 884736, 1605632
+
+Allocating group tables:  0/64     done                            
+Writing inode tables:  0/64     done                            
+Creating journal (16384 blocks): done
+Writing superblocks and filesystem accounting information:  0/64     done
+
+root@stend2:~# mount /dev/ubuntu-vg/ubuntu-lv /mnt
+root@stend2:~# rsync -avxHAX --quiet --stats / /mnt/
+root@stend2:~# for i in /proc/ /sys/ /dev/ /run/ /boot/; \
+ do mount --bind $i /mnt/$i; done
+root@stend2:~# chroot /mnt/
+root@stend2:/# grub-mkconfig -o /boot/grub/grub.cfg
+Sourcing file `/etc/default/grub'
+Generating grub configuration file ...
+Found linux image: /boot/vmlinuz-6.8.0-155-generic
+Found initrd image: /boot/initrd.img-6.8.0-155-generic
+Warning: os-prober will not be executed to detect other bootable partitions.
+Systems on them will not be added to the GRUB boot configuration.
+Check GRUB_DISABLE_OS_PROBER documentation entry.
+Adding boot menu entry for UEFI Firmware Settings ...
+done
+root@stend2:/# update-initramfs -u
+update-initramfs: Generating /boot/initrd.img-6.8.0-155-generic
+W: Couldn't identify type of root file system for fsck hook
+root@stend2:/# pvcreate /dev/sdc /dev/sdd
+  Physical volume "/dev/sdc" successfully created.
+  Physical volume "/dev/sdd" successfully created.
+root@stend2:/# vgcreate vg_var /dev/sdc /dev/sdd
+  Volume group "vg_var" successfully created
+root@stend2:/# lvcreate -L 950M -m1 -n lv_var vg_var
+  Rounding up size to full physical extent 952.00 MiB
+  Logical volume "lv_var" created.
+root@stend2:/# mkfs.ext4 /dev/vg_var/lv_var
+mke2fs 1.47.0 (5-Feb-2023)
+Discarding device blocks:      0/243712              done                            
+Creating filesystem with 243712 4k blocks and 60928 inodes
+Filesystem UUID: 59fb821b-d3bf-46f8-8a8a-6e8a8e6a6369
+Superblock backups stored on blocks: 
+	32768, 98304, 163840, 229376
+
+Allocating group tables: 0/8    done                            
+Writing inode tables: 0/8    done                            
+Creating journal (4096 blocks): done
+Writing superblocks and filesystem accounting information: 0/8    done
+
+root@stend2:/# mount /dev/vg_var/lv_var /mnt
+root@stend2:/# cp -aR /var/* /mnt/
+root@stend2:/# mkdir /tmp/oldvar && mv /var/* /tmp/oldvar
+root@stend2:/# umount /mnt
+root@stend2:/# mount /dev/vg_var/lv_var /var
+root@stend2:/# echo "`blkid | grep var: | awk '{print $2}'` \
+ /var ext4 defaults 0 0" >> /etc/fstab
+root@stend2:/# exit
+exit
+root@stend2:~# exit
+exit
+
+Script done on 2026-12-22 22:40:45+00:00 [COMMAND_EXIT_CODE="0"]
+
+Script started on 2026-12-22 22:42:04+00:00 [TERM="xterm" TTY="/dev/pts/1" COLUMNS="237" LINES="63"]
+root@stend2:~# lsblk
+NAME                      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+sda                         8:0    0   20G  0 disk 
+├─sda1                      8:1    0  953M  0 part /boot/efi
+├─sda2                      8:2    0  1.8G  0 part /boot
+└─sda3                      8:3    0 17.3G  0 part 
+  └─ubuntu--vg-ubuntu--lv 252:6    0    8G  0 lvm  /
+sdb                         8:16   0   10G  0 disk 
+└─vg_root-lv_root         252:0    0   10G  0 lvm  
+sdc                         8:32   0    2G  0 disk 
+├─vg_var-lv_var_rmeta_0   252:1    0    4M  0 lvm  
+│ └─vg_var-lv_var         252:5    0  952M  0 lvm  /var
+└─vg_var-lv_var_rimage_0  252:2    0  952M  0 lvm  
+  └─vg_var-lv_var         252:5    0  952M  0 lvm  /var
+sdd                         8:48   0    1G  0 disk 
+├─vg_var-lv_var_rmeta_1   252:3    0    4M  0 lvm  
+│ └─vg_var-lv_var         252:5    0  952M  0 lvm  /var
+└─vg_var-lv_var_rimage_1  252:4    0  952M  0 lvm  
+  └─vg_var-lv_var         252:5    0  952M  0 lvm  /var
+sde                         8:64   0    1G  0 disk 
+sr0                        11:0    1 1024M  1 rom  
+root@stend2:~# lvremove /dev/vg_root/lv_root
+Do you really want to remove and DISCARD active logical volume vg_root/lv_root? [y/n]: y
+  Logical volume "lv_root" successfully removed.
+root@stend2:~# vgremove /dev/vg_root
+  Volume group "vg_root" successfully removed
+root@stend2:~# pvremove /dev/sdb
+  Labels on physical volume "/dev/sdb" successfully wiped.
+root@stend2:~# lvcreate -n LogVol_Home -L 2G /dev/ubuntu-vg
+  Logical volume "LogVol_Home" created.
+root@stend2:~# mkfs.ext4 /dev/ubuntu-vg/LogVol_Home
+mke2fs 1.47.0 (5-Feb-2023)
+Discarding device blocks:      0/524288              done                            
+Creating filesystem with 524288 4k blocks and 131072 inodes
+Filesystem UUID: 57a7e083-b436-45ff-967c-0c75de28e957
+Superblock backups stored on blocks: 
+	32768, 98304, 163840, 229376, 294912
+
+Allocating group tables:  0/16     done                            
+Writing inode tables:  0/16     done                            
+Creating journal (16384 blocks): done
+Writing superblocks and filesystem accounting information:  0/16     done
+
+root@stend2:~# mount /dev/ubuntu-vg/LogVol_Home /mnt/
+root@stend2:~# cp -aR /home/* /mnt/
+root@stend2:~# rm -rf /home/*
+root@stend2:~# umount /mnt
+root@stend2:~# mount /dev/ubuntu-vg/LogVol_Home /home/
+root@stend2:~# echo "`blkid | grep Home | awk '{print $2}'` \
+ /home xfs defaults 0 0" >> /etc/fstab
+root@stend2:~# touch /home/file{1..20}
+root@stend2:~# lvcreate -L 100MB -s -n home_snap \
+ /dev/ubuntu-vg/LogVol_Home
+  Logical volume "home_snap" created.
+root@stend2:~# rm -f /home/file{11..20}
+root@stend2:~# ls /home/
+file1  file10  file2  file3  file4  file5  file6  file7  file8  file9  lost+found  toor
+root@stend2:~# umount /home
+root@stend2:~# lvconvert --merge /dev/ubuntu-vg/home_snap
+  Merging of volume ubuntu-vg/home_snap started.
+  ubuntu-vg/LogVol_Home: Merged: 100.00%
+root@stend2:~# mount /dev/mapper/ubuntu--vg-LogVol_Home /home
+mount: (hint) your fstab has been modified, but systemd still uses
+       the old version; use 'systemctl daemon-reload' to reload.
+root@stend2:~# ls -al /home
+total 28
+drwxr-xr-x  4 root root  4096 Dec 22 22:43 .
+drwxr-xr-x 23 root root  4096 Dec 20 20:42 ..
+-rw-r--r--  1 root root     0 Dec 22 22:43 file1
+-rw-r--r--  1 root root     0 Dec 22 22:43 file10
+-rw-r--r--  1 root root     0 Dec 22 22:43 file11
+-rw-r--r--  1 root root     0 Dec 22 22:43 file12
+-rw-r--r--  1 root root     0 Dec 22 22:43 file13
+-rw-r--r--  1 root root     0 Dec 22 22:43 file14
+-rw-r--r--  1 root root     0 Dec 22 22:43 file15
+-rw-r--r--  1 root root     0 Dec 22 22:43 file16
+-rw-r--r--  1 root root     0 Dec 22 22:43 file17
+-rw-r--r--  1 root root     0 Dec 22 22:43 file18
+-rw-r--r--  1 root root     0 Dec 22 22:43 file19
+-rw-r--r--  1 root root     0 Dec 22 22:43 file2
+-rw-r--r--  1 root root     0 Dec 22 22:43 file20
+-rw-r--r--  1 root root     0 Dec 22 22:43 file3
+-rw-r--r--  1 root root     0 Dec 22 22:43 file4
+-rw-r--r--  1 root root     0 Dec 22 22:43 file5
+-rw-r--r--  1 root root     0 Dec 22 22:43 file6
+-rw-r--r--  1 root root     0 Dec 22 22:43 file7
+-rw-r--r--  1 root root     0 Dec 22 22:43 file8
+-rw-r--r--  1 root root     0 Dec 22 22:43 file9
+drwx------  2 root root 16384 Dec 22 22:42 lost+found
+drwxr-x---  4 toor toor  4096 Dec 22 22:34 toor
+root@stend2:~# exit
+exit
+
+Script done on 2026-12-22 22:44:21+00:00 [COMMAND_EXIT_CODE="0"]
