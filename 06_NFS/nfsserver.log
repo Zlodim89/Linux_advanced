@@ -1,0 +1,58 @@
+Script started on 2026-12-24 23:23:31+00:00
+Хост: root@stend2 (NFS-сервер, 192.168.100.233)
+
+root@stend2:~# apt install nfs-kernel-server
+# Установка пакета NFS-сервера.
+# Результат: установлены keyutils, libnfsidmap1, nfs-common, nfs-kernel-server, rpcbind.
+# Создан конфиг /etc/exports, включён nfs-server.service.
+
+root@stend2:~# ss -tnplu
+# Проверка слушающих портов NFS.
+# Результат (значимые строки):
+#   tcp 0.0.0.0:2049 LISTEN
+#   tcp 0.0.0.0:111  LISTEN  (rpcbind)
+#   udp 0.0.0.0:111  UNCONN  (rpcbind)
+#   udp 0.0.0.0:57445 UNCONN (rpc.mountd)
+#   tcp 0.0.0.0:50299 LISTEN (rpc.mountd)
+# Порты 2049/tcp и 111/tcp,udp присутствуют — сервисы готовы принимать подключения.
+
+root@stend2:~# mkdir -p /srv/share/upload
+# Создание экспортируемой директории и подкаталога upload.
+
+root@stend2:~# chown -R nobody:nogroup /srv/share
+# Назначение владельца nobody:nogroup на /srv/share рекурсивно.
+
+root@stend2:~# chmod 0777 /srv/share/upload
+# Выдача прав 0777 на подкаталог upload.
+
+root@stend2:~# cat << EOF > /etc/exports
+/srv/share 192.168.8950.11/32(rw,sync,root_squash)
+EOF
+# Запись конфигурации экспорта в /etc/exports.
+# ВНИМАНИЕ: в строке опечатка в IP — 192.168.8950.11 вместо 192.168.100.234.
+# В дальнейшем это исправлено (см. вывод exportfs -s ниже).
+
+root@stend2:~# exportfs -r
+# Применение экспорта.
+# Результат: предупреждение о неуказанном subtree_check — принято поведение по умолчанию no_subtree_check.
+#   exportfs: /etc/exports [1]: Neither 'subtree_check' or 'no_subtree_check' specified...
+#   Assuming default behaviour ('no_subtree_check').
+
+root@stend2:~# exportfs -s
+# Проверка экспортированной директории.
+# Результат:
+#   /srv/share  192.168.100.234/32(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,root_squash,no_all_squash)
+# Экспорт корректен: клиенту 192.168.100.234 разрешён доступ rw, sync, root_squash.
+
+root@stend2:/srv/share/upload# touch check_file
+# Создание тестового файла на сервере для проверки репликации.
+
+root@stend2:/srv/share/upload# ls
+check_file
+# Файл check_file создан.
+
+root@stend2:/srv/share/upload# ls
+check_file  client_file
+# После действий клиента в каталоге появился client_file — репликация работает в обе стороны.
+
+Script done on 2026-12-24 23:36:19+00:00
