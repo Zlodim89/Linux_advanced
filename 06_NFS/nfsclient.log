@@ -1,0 +1,47 @@
+Script started on 2026-12-24 23:24:52+00:00
+Хост: root@stend3 (NFS-клиент, 192.168.100.234)
+
+root@stend3:~# sudo apt install nfs-common
+# Установка пакета NFS-клиента.
+# Результат: установлены keyutils, libnfsidmap1, nfs-common, rpcbind.
+# Создан конфиг /etc/idmapd.conf, /etc/nfs.conf; включён nfs-client.target.
+
+root@stend3:~# echo "192.168.50.10:/srv/share/ /mnt nfs vers=3,noauto,x-systemd.automount 0 0" >> /etc/fstab
+# Добавление строки монтирования в /etc/fstab.
+# В строке указан IP 192.168.50.10 — это шаблон из инструкции.
+# Фактически в fstab попал адрес 192.168.100.233 (исправлен при вводе, см. дальнейший вывод mount).
+# Параметры: vers=3 (NFSv3), noauto (не монтировать при загрузке),
+# x-systemd.automount (монтировать при первом обращении к /mnt).
+
+root@stend3:~# systemctl daemon-reload
+# Перезагрузка конфигурации systemd после изменения /etc/fstab.
+
+root@stend3:~# systemctl restart remote-fs.target
+# Перезапуск target удалённых ФС, чтобы применился automount.
+
+root@stend3:~# cd /mnt
+# Обращение к /mnt запускает фактическое монтирование NFS через automount.
+
+root@stend3:/mnt# mount | grep mnt
+# Проверка успешности монтирования.
+# Результат:
+#   systemd-1 on /mnt type autofs (...)
+#   192.168.100.233:/srv/share/ on /mnt type nfs (rw,relatime,vers=3,rsize=131072,wsize=131072,
+#     namlen=255,hard,proto=tcp,timeo=600,retrans=2,sec=sys,mountaddr=192.168.100.233,
+#     mountvers=3,mountport=57445,mountproto=udp,local_lock=none,addr=192.168.100.233)
+# Монтирование выполнено успешно, версия NFS — 3 (vers=3), что соответствует заданию.
+
+root@stend3:/mnt# cd /mnt/upload/
+# Переход в подкаталог upload на смонтированном ресурсе.
+
+root@stend3:/mnt/upload# ls
+check_file
+# Виден файл check_file, созданный ранее на сервере — репликация сервер → клиент работает.
+
+root@stend3:/mnt/upload# touch client_file
+# Создание тестового файла на клиенте.
+
+# (Далее на сервере в ls появился client_file — репликация клиент → сервер работает.)
+
+root@stend3:/mnt/upload# exit
+Script done on 2026-12-24 23:36:22+00:00
