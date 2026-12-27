@@ -1,0 +1,105 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+  # AlmaLinux 9, официально поддерживает Hyper-V
+  config.vm.box = "almalinux/9"
+  config.vm.box_server_url = "https://vagrant.almalinux.org"
+
+  # Hyper-V не поддерживает синхронизируемые папки Vagrant по умолчанию, отключаем во избежание проблем
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider "hyperv" do |hv|
+    hv.vmname = "otus-rpm-repo"
+    hv.memory = 4096
+    hv.cpus = 2
+    # Включить расширения виртуализации (если CPU поддерживает вложенную виртуализацию)
+    hv.enable_virtualization_extensions = true
+    # Использовать связанный клон для ускорения запуска
+    hv.linked_clone = true
+  end
+
+  # Подготовка: установка зависимостей, сборка RPM, настройка репозитория
+  config.vm.provision "shell", inline: <<-SHELL
+    set -e
+
+    echo "========== 1. Установка зависимостей =========="
+    dnf install -y wget rpmdevtools rpm-build createrepo_c yum-utils cmake gcc git nano nginx
+
+    echo "========== 2. Загрузка исходного RPM Nginx =========="
+    mkdir -p /root/rpm
+    cd /root/rpm
+    yumdownloader --source nginx
+
+    echo "========== 3. Установка исходного RPM и зависимостей сборки =========="
+    rpm -Uvh nginx*.src.rpm
+    yum-builddep -y nginx
+
+    echo "========== 4. Клонирование и сборка ngx_brotli =========="
+    cd /root
+    git clone --recurse-submodules -j8 https://github.com/google/ngx_brotli
+    cd /root/ngx_brotli/deps/brotli
+    mkdir -p out && cd out
+    cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_C_FLAGS="-Ofast -m64 -march=native -mtune=native -flto -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections" \
+      -DCMAKE_CXX_FLAGS="-Ofast -m64 -march=native -mtune=native -flto -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections" \
+      -DCMAKE_INSTALL_PREFIX=./installed ..
+    cmake --build . --config Release -j 2 --target brotlienc
+    cd /root
+
+    echo "========== 5. Изменение spec-файла, добавление модуля brotli =========="
+    # Найти секцию configure в spec-файле и добавить --add-module
+    SPEC_FILE=$(ls /root/rpmbuild/SPECS/nginx.spec)
+    # Использовать sed для добавления после строки с параметрами configure
+    # Сначала найти строку с "./configure", затем добавить после неё
+    sed -i '/^\.\/configure/a\        --add-module=/root/ngx_brotli \\' "$SPEC_FILE"
+
+    echo "========== 6. Сборка RPM =========="
+    cd /root/rpmbuild/SPECS/
+    rpmbuild -ba nginx.spec -D 'debug_package %{nil}'
+
+    echo "========== 7. Сбор всех RPM в один каталог =========="
+    mkdir -p /root/rpmbuild/RPMS/all
+    cp /root/rpmbuild/RPMS/noarch/*.rpm /root/rpmbuild/RPMS/all/ 2>/dev/null || true
+    cp /root/rpmbuild/RPMS/x86_64/*.rpm /root/rpmbuild/RPMS/all/
+
+    echo "========== 8. Настройка репозитория Nginx =========="
+    mkdir -p /usr/share/nginx/html/repo
+    cp /root/rpmbuild/RPMS/all/*.rpm /usr/share/nginx/html/repo/
+    createrepo /usr/share/nginx/html/repo/
+
+    echo "========== 9. Настройка Nginx для показа листинга каталога =========="
+    # Добавить autoindex on в блок server в nginx.conf
+    sed -i '/index index.html index.htm;/a\        autoindex on;' /etc/nginx/nginx.conf
+
+    echo "========== 10. Запуск Nginx =========="
+    nginx -t
+    systemctl enable --now nginx
+
+    echo "========== 11. Добавление локального репозитория =========="
+    cat > /etc/yum.repos.d/otus.repo << EOF
+[otus]
+name=otus-linux
+baseurl=http://localhost/repo
+gpgcheck=0
+enabled=1
+EOF
+
+    echo "========== 12. Проверка репозитория =========="
+    dnf repolist enabled | grep otus || true
+
+    echo "========== 13. Добавление percona-release в репозиторий =========="
+    cd /usr/share/nginx/html/repo/
+    wget https://repo.percona.com/yum/percona-release-latest.noarch.rpm
+    createrepo /usr/share/nginx/html/repo/
+    dnf makecache
+    dnf list | grep otus || true
+
+    echo "========== 14. Установка percona-release для проверки =========="
+    dnf install -y percona-release.noarch
+
+    echo "========== ВСЁ ГОТОВО =========="
+    echo "IP виртуальной машины: $(hostname -I | awk '{print $1}')"
+    echo "Адрес репозитория: http://$(hostname -I | awk '{print $1}')/repo/"
+  SHELL
+end
