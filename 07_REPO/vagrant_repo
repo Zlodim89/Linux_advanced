@@ -2,29 +2,24 @@
 # vi: set ft=ruby :
 
 Vagrant.configure("2") do |config|
-  # AlmaLinux 9, официально поддерживает Hyper-V
   config.vm.box = "almalinux/9"
   config.vm.box_server_url = "https://vagrant.almalinux.org"
 
-  # Hyper-V не поддерживает синхронизируемые папки Vagrant по умолчанию, отключаем во избежание проблем
   config.vm.synced_folder ".", "/vagrant", disabled: true
 
   config.vm.provider "hyperv" do |hv|
     hv.vmname = "otus-rpm-repo"
     hv.memory = 4096
     hv.cpus = 2
-    # Включить расширения виртуализации (если CPU поддерживает вложенную виртуализацию)
     hv.enable_virtualization_extensions = true
-    # Использовать связанный клон для ускорения запуска
     hv.linked_clone = true
   end
 
-  # Подготовка: установка зависимостей, сборка RPM, настройка репозитория
   config.vm.provision "shell", inline: <<-SHELL
     set -e
 
     echo "========== 1. Установка зависимостей =========="
-    dnf install -y wget rpmdevtools rpm-build createrepo_c yum-utils cmake gcc git nano nginx
+    dnf install -y wget rpmdevtools rpm-build createrepo_c yum-utils cmake gcc git nano nginx python3 policycoreutils-python-utils
 
     echo "========== 2. Загрузка исходного RPM Nginx =========="
     mkdir -p /root/rpm
@@ -48,11 +43,30 @@ Vagrant.configure("2") do |config|
     cd /root
 
     echo "========== 5. Изменение spec-файла, добавление модуля brotli =========="
-    # Найти секцию configure в spec-файле и добавить --add-module
     SPEC_FILE=$(ls /root/rpmbuild/SPECS/nginx.spec)
-    # Использовать sed для добавления после строки с параметрами configure
-    # Сначала найти строку с "./configure", затем добавить после неё
-    sed -i '/^\.\/configure/a\        --add-module=/root/ngx_brotli \\' "$SPEC_FILE"
+    cat > /tmp/fix_spec.py <<'PYEOF1'
+import sys
+
+spec_file = sys.argv[1]
+with open(spec_file, 'r') as f:
+    lines = f.readlines()
+
+new_lines = []
+inserted = False
+for line in lines:
+    new_lines.append(line)
+    if not inserted and './configure' in line:
+        new_lines.append('        --add-module=/root/ngx_brotli \\\n')
+        inserted = True
+
+with open(spec_file, 'w') as f:
+    f.writelines(new_lines)
+
+if not inserted:
+    print("WARNING: не найдена строка ./configure, модуль не добавлен")
+    sys.exit(1)
+PYEOF1
+    python3 /tmp/fix_spec.py "$SPEC_FILE"
 
     echo "========== 6. Сборка RPM =========="
     cd /root/rpmbuild/SPECS/
@@ -66,18 +80,44 @@ Vagrant.configure("2") do |config|
     echo "========== 8. Настройка репозитория Nginx =========="
     mkdir -p /usr/share/nginx/html/repo
     cp /root/rpmbuild/RPMS/all/*.rpm /usr/share/nginx/html/repo/
-    createrepo /usr/share/nginx/html/repo/
+    createrepo_c /usr/share/nginx/html/repo/
 
-    echo "========== 9. Настройка Nginx для показа листинга каталога =========="
-    # Добавить autoindex on в блок server в nginx.conf
-    sed -i '/index index.html index.htm;/a\        autoindex on;' /etc/nginx/nginx.conf
+    echo "========== 9. Настройка Nginx: autoindex + SELinux =========="
+    cat > /tmp/fix_nginx.py <<'PYEOF2'
+import re
+
+with open('/etc/nginx/nginx.conf', 'r') as f:
+    content = f.read()
+
+if 'autoindex on;' not in content:
+    m = re.search(r'(root\s+/usr/share/nginx/html;)', content)
+    if m:
+        old = m.group(1)
+        new = old + chr(10) + '        autoindex on;'
+        content = content.replace(old, new, 1)
+        with open('/etc/nginx/nginx.conf', 'w') as f:
+            f.write(content)
+        print("autoindex on; добавлен после:", old)
+    else:
+        print("WARNING: не найдена строка root /usr/share/nginx/html;")
+        sys.exit(1)
+else:
+    print("autoindex on; уже присутствует")
+PYEOF2
+    python3 /tmp/fix_nginx.py
+
+    # SELinux: дать Nginx доступ к каталогу repo
+    semanage fcontext -a -t httpd_sys_content_t "/usr/share/nginx/html/repo(/.*)?" 2>/dev/null || \
+      semanage fcontext -m -t httpd_sys_content_t "/usr/share/nginx/html/repo(/.*)?"
+    restorecon -Rv /usr/share/nginx/html/repo/
+    chmod -R 755 /usr/share/nginx/html/repo/
 
     echo "========== 10. Запуск Nginx =========="
     nginx -t
     systemctl enable --now nginx
 
     echo "========== 11. Добавление локального репозитория =========="
-    cat > /etc/yum.repos.d/otus.repo << EOF
+    cat > /etc/yum.repos.d/otus.repo << 'EOF'
 [otus]
 name=otus-linux
 baseurl=http://localhost/repo
@@ -91,7 +131,7 @@ EOF
     echo "========== 13. Добавление percona-release в репозиторий =========="
     cd /usr/share/nginx/html/repo/
     wget https://repo.percona.com/yum/percona-release-latest.noarch.rpm
-    createrepo /usr/share/nginx/html/repo/
+    createrepo_c /usr/share/nginx/html/repo/
     dnf makecache
     dnf list | grep otus || true
 
